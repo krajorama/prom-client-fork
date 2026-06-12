@@ -586,6 +586,7 @@ describe('Register', () => {
 								{
 									labels: { env: 'development', type: 'myType' },
 									value: 1,
+									startTimestamp: expect.any(Number),
 								},
 							],
 						});
@@ -602,6 +603,7 @@ describe('Register', () => {
 								{
 									labels: { env: 'development', type: 'myType' },
 									value: 2,
+									startTimestamp: expect.any(Number),
 								},
 							],
 						});

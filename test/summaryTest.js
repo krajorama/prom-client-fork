@@ -496,6 +496,71 @@ describe.each([
 			expect((await registryInstance.getMetricsAsJSON()).length).toEqual(1);
 		});
 	});
+	describe('start timestamp', () => {
+		afterEach(() => {
+			globalRegistry.clear();
+		});
+
+		it('should set startTimestamp on construction for a labelless summary', () => {
+			const before = Date.now();
+			const s = new Summary({ name: 's_st_1', help: 'h' });
+			const after = Date.now();
+			const entry = s.store.entry({});
+			expect(entry.startTimestamp).toBeGreaterThanOrEqual(before);
+			expect(entry.startTimestamp).toBeLessThanOrEqual(after);
+		});
+
+		it('should set startTimestamp on first observe for a labeled series', () => {
+			const s = new Summary({
+				name: 's_st_2',
+				help: 'h',
+				labelNames: ['route'],
+			});
+			const before = Date.now();
+			s.observe({ route: '/a' }, 1);
+			const after = Date.now();
+			const entry = s.store.entry({ route: '/a' });
+			expect(entry.startTimestamp).toBeGreaterThanOrEqual(before);
+			expect(entry.startTimestamp).toBeLessThanOrEqual(after);
+		});
+
+		it('should preserve startTimestamp across subsequent observations', async () => {
+			const s = new Summary({
+				name: 's_st_3',
+				help: 'h',
+				labelNames: ['route'],
+			});
+			s.observe({ route: '/a' }, 1);
+			const firstTs = s.store.entry({ route: '/a' }).startTimestamp;
+			await new Promise(r => setTimeout(r, 5));
+			s.observe({ route: '/a' }, 2);
+			const secondTs = s.store.entry({ route: '/a' }).startTimestamp;
+			expect(secondTs).toEqual(firstTs);
+		});
+
+		it('should refresh startTimestamp on reset for each existing entry', async () => {
+			const s = new Summary({
+				name: 's_st_4',
+				help: 'h',
+				labelNames: ['route'],
+			});
+			s.observe({ route: '/a' }, 1);
+			s.observe({ route: '/b' }, 1);
+			const firstA = s.store.entry({ route: '/a' }).startTimestamp;
+			const firstB = s.store.entry({ route: '/b' }).startTimestamp;
+			await new Promise(r => setTimeout(r, 5));
+			const before = Date.now();
+			s.reset();
+			const after = Date.now();
+			const secondA = s.store.entry({ route: '/a' }).startTimestamp;
+			const secondB = s.store.entry({ route: '/b' }).startTimestamp;
+			expect(secondA).toBeGreaterThan(firstA);
+			expect(secondB).toBeGreaterThan(firstB);
+			expect(secondA).toBeGreaterThanOrEqual(before);
+			expect(secondA).toBeLessThanOrEqual(after);
+		});
+	});
+
 	describe('sliding window', () => {
 		let clock;
 		beforeEach(() => {

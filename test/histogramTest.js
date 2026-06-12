@@ -440,6 +440,88 @@ describe.each([
 				expect((await globalRegistry.getMetricsAsJSON()).length).toEqual(0);
 			});
 		});
+		describe('start timestamp', () => {
+			it('should set startTimestamp on construction for a labelless histogram', () => {
+				const before = Date.now();
+				const h = new Histogram({ name: 'h_st_1', help: 'h' });
+				const after = Date.now();
+				const entry = h.store.entry({});
+				expect(entry.startTimestamp).toBeGreaterThanOrEqual(before);
+				expect(entry.startTimestamp).toBeLessThanOrEqual(after);
+			});
+
+			it('should set startTimestamp on first observe for a labeled series', () => {
+				const h = new Histogram({
+					name: 'h_st_2',
+					help: 'h',
+					labelNames: ['route'],
+				});
+				const before = Date.now();
+				h.observe({ route: '/a' }, 0.1);
+				const after = Date.now();
+				const entry = h.store.entry({ route: '/a' });
+				expect(entry.startTimestamp).toBeGreaterThanOrEqual(before);
+				expect(entry.startTimestamp).toBeLessThanOrEqual(after);
+			});
+
+			it('should set startTimestamp on zero() for a labeled series', () => {
+				const h = new Histogram({
+					name: 'h_st_3',
+					help: 'h',
+					labelNames: ['route'],
+				});
+				const before = Date.now();
+				h.zero({ route: '/a' });
+				const after = Date.now();
+				const entry = h.store.entry({ route: '/a' });
+				expect(entry.startTimestamp).toBeGreaterThanOrEqual(before);
+				expect(entry.startTimestamp).toBeLessThanOrEqual(after);
+			});
+
+			it('should preserve startTimestamp across subsequent observations', async () => {
+				const h = new Histogram({
+					name: 'h_st_4',
+					help: 'h',
+					labelNames: ['route'],
+				});
+				h.observe({ route: '/a' }, 0.1);
+				const firstTs = h.store.entry({ route: '/a' }).startTimestamp;
+				await new Promise(r => setTimeout(r, 5));
+				h.observe({ route: '/a' }, 0.2);
+				const secondTs = h.store.entry({ route: '/a' }).startTimestamp;
+				expect(secondTs).toEqual(firstTs);
+			});
+
+			it('should refresh startTimestamp when zero() is called on an existing series', async () => {
+				const h = new Histogram({
+					name: 'h_st_5',
+					help: 'h',
+					labelNames: ['route'],
+				});
+				h.observe({ route: '/a' }, 0.1);
+				const firstTs = h.store.entry({ route: '/a' }).startTimestamp;
+				await new Promise(r => setTimeout(r, 5));
+				h.zero({ route: '/a' });
+				const secondTs = h.store.entry({ route: '/a' }).startTimestamp;
+				expect(secondTs).toBeGreaterThan(firstTs);
+			});
+
+			it('should assign a fresh startTimestamp after reset', async () => {
+				const h = new Histogram({
+					name: 'h_st_6',
+					help: 'h',
+					labelNames: ['route'],
+				});
+				h.observe({ route: '/a' }, 0.1);
+				const firstTs = h.store.entry({ route: '/a' }).startTimestamp;
+				await new Promise(r => setTimeout(r, 5));
+				h.reset();
+				h.observe({ route: '/a' }, 0.1);
+				const secondTs = h.store.entry({ route: '/a' }).startTimestamp;
+				expect(secondTs).toBeGreaterThan(firstTs);
+			});
+		});
+
 		describe('registry instance', () => {
 			let registryInstance;
 			beforeEach(() => {

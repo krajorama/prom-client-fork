@@ -232,4 +232,75 @@ describe.each([
 			expect((await instance.get()).values[0].labels.active).toEqual('no');
 		});
 	});
+	describe('start timestamp', () => {
+		afterEach(() => {
+			globalRegistry.clear();
+		});
+
+		it('should set startTimestamp on construction for a labelless counter', async () => {
+			const before = Date.now();
+			const counter = new Counter({ name: 'st_test_1', help: 'h' });
+			const after = Date.now();
+			const values = (await counter.get()).values;
+			expect(values[0].startTimestamp).toBeGreaterThanOrEqual(before);
+			expect(values[0].startTimestamp).toBeLessThanOrEqual(after);
+		});
+
+		it('should set startTimestamp on first inc for a labeled series', async () => {
+			const counter = new Counter({
+				name: 'st_test_2',
+				help: 'h',
+				labelNames: ['route'],
+			});
+			const before = Date.now();
+			counter.inc({ route: '/a' });
+			const after = Date.now();
+			const values = (await counter.get()).values;
+			const entry = values.find(v => v.labels.route === '/a');
+			expect(entry.startTimestamp).toBeGreaterThanOrEqual(before);
+			expect(entry.startTimestamp).toBeLessThanOrEqual(after);
+		});
+
+		it('should preserve startTimestamp across subsequent inc calls', async () => {
+			const counter = new Counter({
+				name: 'st_test_3',
+				help: 'h',
+				labelNames: ['route'],
+			});
+			counter.inc({ route: '/a' });
+			const firstTs = (await counter.get()).values[0].startTimestamp;
+			await new Promise(r => setTimeout(r, 5));
+			counter.inc({ route: '/a' }, 2);
+			const secondTs = (await counter.get()).values[0].startTimestamp;
+			expect(secondTs).toEqual(firstTs);
+		});
+
+		it('should refresh startTimestamp on reset of labelless counter', async () => {
+			const counter = new Counter({ name: 'st_test_4', help: 'h' });
+			const firstTs = (await counter.get()).values[0].startTimestamp;
+			await new Promise(r => setTimeout(r, 5));
+			const before = Date.now();
+			counter.reset();
+			const after = Date.now();
+			const secondTs = (await counter.get()).values[0].startTimestamp;
+			expect(secondTs).toBeGreaterThanOrEqual(before);
+			expect(secondTs).toBeLessThanOrEqual(after);
+			expect(secondTs).toBeGreaterThan(firstTs);
+		});
+
+		it('should assign a fresh startTimestamp to a re-created labeled series after reset', async () => {
+			const counter = new Counter({
+				name: 'st_test_5',
+				help: 'h',
+				labelNames: ['route'],
+			});
+			counter.inc({ route: '/a' });
+			const firstTs = (await counter.get()).values[0].startTimestamp;
+			await new Promise(r => setTimeout(r, 5));
+			counter.reset();
+			counter.inc({ route: '/a' });
+			const secondTs = (await counter.get()).values[0].startTimestamp;
+			expect(secondTs).toBeGreaterThan(firstTs);
+		});
+	});
 });
