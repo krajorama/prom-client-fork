@@ -18,12 +18,25 @@ export type RegistryContentType =
 	| PrometheusContentType
 	| OpenMetricsContentType;
 
+export interface RegistryOptions {
+	/**
+	 * Emit per-series _created lines (OpenMetrics only) recording the wall-clock
+	 * time at which each series started accumulating. Defaults to false.
+	 */
+	enableCreatedTimestamps?: boolean;
+}
+
 /**
  * Container for all registered metrics
  */
 export class Registry<
 	BoundRegistryContentType extends RegistryContentType = PrometheusContentType,
 > {
+	constructor(
+		contentType?: BoundRegistryContentType,
+		options?: RegistryOptions,
+	);
+
 	/**
 	 * Get string representation for all metrics
 	 */
@@ -91,6 +104,18 @@ export class Registry<
 	 * @param contentType The type of the registry
 	 */
 	setContentType(contentType: BoundRegistryContentType): void;
+
+	/**
+	 * Whether per-series _created lines are emitted in OpenMetrics output.
+	 * No effect on Prometheus text format.
+	 */
+	readonly enableCreatedTimestamps: boolean;
+
+	/**
+	 * Toggle emission of per-series _created lines in OpenMetrics output.
+	 * @param enabled true to emit, false to suppress
+	 */
+	setEnableCreatedTimestamps(enabled: boolean): void;
 
 	/**
 	 * Merge registers
@@ -269,6 +294,22 @@ interface MetricObjectWithValues<
 type MetricValue<T extends string> = {
 	value: number;
 	labels: LabelValues<T>;
+	/**
+	 * Series creation timestamp (ms since epoch). Present on counter values and
+	 * on the underlying histogram/summary store entries.
+	 */
+	startTimestamp?: number;
+	/**
+	 * Marker indicating that this row is the last for its series. The registry
+	 * uses this to emit a `_created` line immediately after the row when
+	 * OpenMetrics + `enableCreatedTimestamps` are set. Present on the boundary
+	 * row of every series for counter/histogram/summary. The value is the
+	 * series creation time in seconds since epoch.
+	 */
+	created?: {
+		labels: LabelValues<T>;
+		value: number;
+	};
 };
 
 type MetricValueWithName<T extends string> = MetricValue<T> & {

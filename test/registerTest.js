@@ -587,6 +587,10 @@ describe('Register', () => {
 									labels: { env: 'development', type: 'myType' },
 									value: 1,
 									startTimestamp: expect.any(Number),
+									created: {
+										labels: { type: 'myType' },
+										value: expect.any(Number),
+									},
 								},
 							],
 						});
@@ -604,6 +608,10 @@ describe('Register', () => {
 									labels: { env: 'development', type: 'myType' },
 									value: 2,
 									startTimestamp: expect.any(Number),
+									created: {
+										labels: { type: 'myType' },
+										value: expect.any(Number),
+									},
 								},
 							],
 						});
@@ -695,6 +703,188 @@ describe('Register', () => {
 						});
 					});
 				});
+			});
+		});
+
+		describe('created timestamps', () => {
+			const RegistryClass = require('../lib/registry');
+
+			it('does not emit _created lines when the flag is off', async () => {
+				const r = new RegistryClass(regType);
+				const counter = new Counter({
+					name: 'reqs_total',
+					help: 'h',
+					registers: [r],
+				});
+				counter.inc();
+				const out = await r.metrics();
+				expect(out).not.toMatch(/_created/);
+			});
+
+			it('does not emit _created lines in Prometheus format even when the flag is on', async () => {
+				if (regType !== Registry.PROMETHEUS_CONTENT_TYPE) return;
+				const r = new RegistryClass(regType, {
+					enableCreatedTimestamps: true,
+				});
+				const counter = new Counter({
+					name: 'reqs_total',
+					help: 'h',
+					registers: [r],
+				});
+				counter.inc();
+				const out = await r.metrics();
+				expect(out).not.toMatch(/_created/);
+			});
+
+			if (regType === Registry.OPENMETRICS_CONTENT_TYPE) {
+				it('emits a counter _created line per series when the flag is on', async () => {
+					const r = new RegistryClass(regType, {
+						enableCreatedTimestamps: true,
+					});
+					const counter = new Counter({
+						name: 'reqs_total',
+						help: 'h',
+						labelNames: ['route'],
+						registers: [r],
+					});
+					counter.inc({ route: '/a' });
+					counter.inc({ route: '/b' });
+					const out = await r.metrics();
+					expect(out).toMatch(/^reqs_created\{route="\/a"\} \d+(\.\d+)?$/m);
+					expect(out).toMatch(/^reqs_created\{route="\/b"\} \d+(\.\d+)?$/m);
+				});
+
+				it('emits each counter _created line immediately after its _total line', async () => {
+					const r = new RegistryClass(regType, {
+						enableCreatedTimestamps: true,
+					});
+					const counter = new Counter({
+						name: 'reqs_total',
+						help: 'h',
+						labelNames: ['route'],
+						registers: [r],
+					});
+					counter.inc({ route: '/a' });
+					counter.inc({ route: '/b' });
+					const lines = (await r.metrics()).split('\n');
+					const totalA = lines.findIndex(l =>
+						l.startsWith('reqs_total{route="/a"}'),
+					);
+					const createdA = lines.findIndex(l =>
+						l.startsWith('reqs_created{route="/a"}'),
+					);
+					const totalB = lines.findIndex(l =>
+						l.startsWith('reqs_total{route="/b"}'),
+					);
+					const createdB = lines.findIndex(l =>
+						l.startsWith('reqs_created{route="/b"}'),
+					);
+					expect(createdA).toEqual(totalA + 1);
+					expect(createdB).toEqual(totalB + 1);
+				});
+
+				it('emits each histogram _created line immediately after its _count line', async () => {
+					const r = new RegistryClass(regType, {
+						enableCreatedTimestamps: true,
+					});
+					const h = new Histogram({
+						name: 'rt_seconds',
+						help: 'h',
+						labelNames: ['route'],
+						buckets: [0.1, 1],
+						registers: [r],
+					});
+					h.observe({ route: '/a' }, 0.05);
+					h.observe({ route: '/b' }, 0.2);
+					const lines = (await r.metrics()).split('\n');
+					const countA = lines.findIndex(l =>
+						l.startsWith('rt_seconds_count{route="/a"}'),
+					);
+					const createdA = lines.findIndex(l =>
+						l.startsWith('rt_seconds_created{route="/a"}'),
+					);
+					const countB = lines.findIndex(l =>
+						l.startsWith('rt_seconds_count{route="/b"}'),
+					);
+					const createdB = lines.findIndex(l =>
+						l.startsWith('rt_seconds_created{route="/b"}'),
+					);
+					expect(createdA).toEqual(countA + 1);
+					expect(createdB).toEqual(countB + 1);
+				});
+
+				it('emits a histogram _created line per labeled series', async () => {
+					const r = new RegistryClass(regType, {
+						enableCreatedTimestamps: true,
+					});
+					const h = new Histogram({
+						name: 'rt_seconds',
+						help: 'h',
+						labelNames: ['route'],
+						registers: [r],
+					});
+					h.observe({ route: '/a' }, 0.1);
+					const out = await r.metrics();
+					expect(out).toMatch(
+						/^rt_seconds_created\{route="\/a"\} \d+(\.\d+)?$/m,
+					);
+					expect(out).toMatch(/^rt_seconds_count\{route="\/a"\} 1$/m);
+				});
+
+				it('emits a summary _created line per labeled series', async () => {
+					const r = new RegistryClass(regType, {
+						enableCreatedTimestamps: true,
+					});
+					const s = new Summary({
+						name: 'lat_seconds',
+						help: 'h',
+						labelNames: ['route'],
+						registers: [r],
+					});
+					s.observe({ route: '/a' }, 1);
+					const out = await r.metrics();
+					expect(out).toMatch(
+						/^lat_seconds_created\{route="\/a"\} \d+(\.\d+)?$/m,
+					);
+				});
+
+				it('does not emit _created for gauges', async () => {
+					const r = new RegistryClass(regType, {
+						enableCreatedTimestamps: true,
+					});
+					const g = new Gauge({
+						name: 'queue_len',
+						help: 'h',
+						registers: [r],
+					});
+					g.set(5);
+					const out = await r.metrics();
+					expect(out).not.toMatch(/queue_len_created/);
+				});
+
+				it('includes default labels on _created lines', async () => {
+					const r = new RegistryClass(regType, {
+						enableCreatedTimestamps: true,
+					});
+					r.setDefaultLabels({ env: 'dev' });
+					const counter = new Counter({
+						name: 'reqs_total',
+						help: 'h',
+						registers: [r],
+					});
+					counter.inc();
+					const out = await r.metrics();
+					expect(out).toMatch(/^reqs_created\{env="dev"\} \d+(\.\d+)?$/m);
+				});
+			}
+
+			it('setEnableCreatedTimestamps flips the flag at runtime', async () => {
+				const r = new RegistryClass(regType);
+				expect(r.enableCreatedTimestamps).toBe(false);
+				r.setEnableCreatedTimestamps(true);
+				expect(r.enableCreatedTimestamps).toBe(true);
+				r.setEnableCreatedTimestamps(false);
+				expect(r.enableCreatedTimestamps).toBe(false);
 			});
 		});
 
